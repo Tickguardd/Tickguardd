@@ -1,0 +1,3 @@
+﻿# docker
+
+Tickguardd project workspace.

@@ -1,0 +1,3 @@
+﻿# frontend
+
+Tickguardd project workspace.

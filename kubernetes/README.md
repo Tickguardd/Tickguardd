@@ -1,0 +1,3 @@
+﻿# kubernetes
+
+Tickguardd project workspace.

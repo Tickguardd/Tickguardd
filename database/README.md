@@ -1,0 +1,3 @@
+﻿# database
+
+Tickguardd project workspace.
