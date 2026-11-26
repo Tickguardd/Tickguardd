@@ -1,0 +1,48 @@
+name: aws-oidc-check
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/aws-oidc-check.yml"
+      - "infrastructure/terraform/bootstrap/**"
+      - "infrastructure/terraform/modules/github-oidc/**"
+
+permissions:
+  id-token: write   # lets the job request a GitHub OIDC token
+  contents: read
+
+env:
+  AWS_REGION: eu-west-2
+  PLAN_ROLE_ARN: arn:aws:iam::743676310994:role/tickguard-ci-plan
+  STATE_BUCKET: tickguard-tfstate-743676310994
+
+jobs:
+  oidc:
+    name: OIDC login + least-privilege check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Assume plan role via OIDC (no access keys)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.PLAN_ROLE_ARN }}
+          role-session-name: gha-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Who am I
+        run: aws sts get-caller-identity --query Arn --output text
+
+      - name: Can read the Terraform state bucket
+        run: aws s3 ls "s3://${STATE_BUCKET}/bootstrap/"
+
+      - name: Read-only is enforced (creating a bucket must be denied)
+        run: |
+          B="tickguard-should-fail-${GITHUB_RUN_ID}"
+          if aws s3api create-bucket --bucket "$B" \
+               --create-bucket-configuration LocationConstraint="$AWS_REGION" 2>err.txt; then
+            echo "ERROR: plan role was able to create a bucket"
+            aws s3api delete-bucket --bucket "$B" || true
+            exit 1
+          fi
+          cat err.txt
+          grep -q "AccessDenied" err.txt && echo "Denied as expected - plan role is read-only"
