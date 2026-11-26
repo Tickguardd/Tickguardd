@@ -1,0 +1,6 @@
+services:
+  floci:
+    image: floci/floci:2.5.0
+    container_name: tickguard-floci
+    ports: ["4566:4566"]
+    restart: unless-stopped
