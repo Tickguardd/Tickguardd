@@ -20,9 +20,9 @@ data "aws_iam_policy_document" "plan_trust" {
       test     = "StringLike"
       variable = local.sub
       values = [
-        "repo:${var.github_repo}:pull_request",
-        "repo:${var.github_repo}:ref:refs/heads/main",
-        "repo:${var.github_repo}:ref:refs/heads/develop",
+        "${var.subject_prefix}:pull_request",
+        "${var.subject_prefix}:ref:refs/heads/main",
+        "${var.subject_prefix}:ref:refs/heads/develop",
       ]
     }
   }
@@ -81,7 +81,7 @@ data "aws_iam_policy_document" "apply_trust" {
     condition {
       test     = "StringEquals"
       variable = local.sub
-      values   = ["repo:${var.github_repo}:environment:${var.apply_environment}"]
+      values   = ["${var.subject_prefix}:environment:${var.apply_environment}"]
     }
   }
 }

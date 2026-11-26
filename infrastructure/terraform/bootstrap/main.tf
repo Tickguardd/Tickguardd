@@ -21,7 +21,7 @@ module "github_oidc" {
   source            = "../modules/github-oidc"
   name_prefix       = "tickguard"
   oidc_provider_arn = data.aws_iam_openid_connect_provider.github.arn
-  github_repo       = var.github_repo
+  subject_prefix    = var.github_subject_prefix
   apply_environment = "aws-dev"
   state_bucket_arn  = module.state.bucket_arn
   state_kms_key_arn = module.state.kms_key_arn

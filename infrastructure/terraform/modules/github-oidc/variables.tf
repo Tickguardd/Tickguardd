@@ -8,8 +8,8 @@ variable "oidc_provider_arn" {
   type        = string
 }
 
-variable "github_repo" {
-  description = "GitHub repository in owner/name form"
+variable "subject_prefix" {
+  description = "OIDC sub prefix (immutable format: repo:owner@id/repo@id)"
   type        = string
 }
 
