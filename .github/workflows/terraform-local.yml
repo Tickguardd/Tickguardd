@@ -1,0 +1,68 @@
+name: terraform-local
+
+on:
+  pull_request:
+    paths:
+      - "infrastructure/terraform/**"
+      - ".github/workflows/terraform-local.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-local-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    name: fmt / lint / scan / plan / apply (Floci)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infrastructure/terraform
+
+    services:
+      floci:
+        image: floci/floci:2.5.0
+        ports: ["4566:4566"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+
+      - uses: terraform-linters/setup-tflint@v4
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: tflint
+        run: tflint --init && tflint --recursive
+
+      - name: trivy config scan (HIGH/CRITICAL fail the build)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src aquasec/trivy:0.76.2 \
+            config --severity HIGH,CRITICAL --exit-code 1 .
+
+      - name: Wait for Floci
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:4566 >/dev/null && { echo "Floci ready"; exit 0; }
+            sleep 2
+          done
+          echo "Floci did not start"; exit 1
+
+      - name: init / validate / plan / apply
+        working-directory: infrastructure/terraform/environments/local
+        run: |
+          terraform init -input=false
+          terraform validate
+          terraform plan -input=false -out=tfplan
+          terraform apply -input=false tfplan
+
+      - name: Idempotency check (second plan must be empty)
+        working-directory: infrastructure/terraform/environments/local
+        run: terraform plan -input=false -detailed-exitcode
