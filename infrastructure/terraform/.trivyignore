@@ -1,0 +1,10 @@
+# Accepted risks for the aws-dev environment. Each entry expires and must be re-reviewed.
+
+# AWS-0040 EKS public API endpoint.
+# Mitigation: endpoint_public_access_cidrs limited to admin /32s, private endpoint enabled,
+# all access authenticated via IAM (EKS access entries). Prod: private-only + VPN/SSM.
+AWS-0040 exp:2027-05-31
+
+# AWS-0104 Node security group egress 0.0.0.0/0 (terraform-aws-modules/eks default).
+# Needed for ECR/STS/EKS APIs and public registries via NAT. Prod: interface endpoints + egress allow-list.
+AWS-0104 exp:2027-05-31
