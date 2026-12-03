@@ -31,3 +31,22 @@ local-plan:
 
 local-apply:
 > cd $(TF_LOCAL) && terraform apply -auto-approve
+
+# ---- Flux GitOps (public repo: Flux pulls over HTTPS, no credentials needed) ----
+BRANCH ?= develop
+.PHONY: flux-up flux-status flux-down
+
+flux-up:
+> flux check --pre
+> flux install --components-extra=image-reflector-controller,image-automation-controller
+> flux create source git tickguard --url=https://github.com/Tickguardd/Tickguardd --branch=$(BRANCH) --interval=1m
+> flux create kustomization cluster --source=GitRepository/tickguard --path=./kubernetes/clusters/kind --prune=true --interval=5m
+> @echo "Flux is tracking branch '$(BRANCH)'. Watch: make flux-status"
+
+flux-status:
+> flux get sources git
+> flux get kustomizations
+> flux get helmreleases -A
+
+flux-down:
+> flux uninstall --silent
