@@ -12,6 +12,7 @@ variable "kubernetes_version" {
 variable "admin_cidrs" {
   description = "CIDRs allowed to reach the EKS public endpoint"
   type        = list(string)
+  sensitive   = true
 }
 
 variable "cluster_admin_arns" {

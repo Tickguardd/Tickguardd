@@ -1,0 +1,132 @@
+name: terraform-aws-dev
+
+on:
+  pull_request:
+    paths:
+      - "infrastructure/terraform/environments/aws-dev/**"
+      - "infrastructure/terraform/modules/**"
+      - ".github/workflows/terraform-aws-dev.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/terraform/environments/aws-dev/**"
+      - "infrastructure/terraform/modules/**"
+  workflow_dispatch: {}
+
+concurrency:
+  group: terraform-aws-dev # never two plans/applies against the same state at once
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  TF_DIR: infrastructure/terraform/environments/aws-dev
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_kubernetes_version: ${{ vars.TF_KUBERNETES_VERSION }}
+  TF_VAR_cluster_admin_arns: ${{ vars.TF_CLUSTER_ADMIN_ARNS }}
+  TF_VAR_admin_cidrs: ${{ secrets.TF_ADMIN_CIDRS }}
+
+jobs:
+  plan:
+    name: plan (read-only role)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::743676310994:role/tickguard-ci-plan
+          role-session-name: gha-plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform init -input=false
+
+      - name: terraform plan
+        id: plan
+        continue-on-error: true
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform plan -input=false -no-color -lock=false | tee plan.txt
+
+      - name: Post plan to the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          OUTCOME: ${{ steps.plan.outcome }}
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          SUMMARY=$(grep -E '^(Plan:|No changes)' plan.txt | head -1 || true)
+          {
+            echo "### terraform-aws-dev plan: \`${OUTCOME}\`"
+            echo "**${SUMMARY:-see details}**"
+            echo
+            echo "<details><summary>Show full plan</summary>"
+            echo
+            echo '```'
+            head -c 60000 plan.txt
+            echo '```'
+            echo "</details>"
+            echo
+            echo "_Read-only role. Applies only after merge to \`main\` and approval in the \`aws-dev\` environment._"
+          } > comment.md
+          gh pr comment "$PR" --body-file comment.md --edit-last 2>/dev/null || gh pr comment "$PR" --body-file comment.md
+
+      - name: Fail if plan failed
+        if: steps.plan.outcome == 'failure'
+        run: exit 1
+
+  apply:
+    name: apply (approval required)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: aws-dev # pauses here until the other reviewer approves
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::743676310994:role/tickguard-ci-apply
+          role-session-name: gha-apply-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform init -input=false
+
+      - name: terraform plan
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform plan -input=false -no-color -out=tfplan
+
+      - name: terraform apply
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform apply -input=false -no-color tfplan
+
+      - name: Summary
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          {
+            echo "### aws-dev applied"
+            echo '```'
+            terraform output -no-color cluster_name
+            terraform output -no-color kubeconfig_command
+            echo '```'
+            echo "Remember: run **terraform-aws-dev-destroy** after the session (~\$0.28/h while up)."
+          } >> "$GITHUB_STEP_SUMMARY"
