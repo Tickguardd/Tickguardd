@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-tickguard-overview
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  tickguard-overview.json: |
+    {
+      "uid": "tickguard-overview",
+      "title": "TickGuard - Overview",
+      "timezone": "utc",
+      "schemaVersion": 39,
+      "refresh": "10s",
+      "time": { "from": "now-15m", "to": "now" },
+      "panels": [
+        {
+          "type": "timeseries", "title": "Request rate (req/s)",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [ { "refId": "A", "expr": "sum(rate(http_request_duration_seconds_count{namespace=\"tickguard\"}[1m]))", "legendFormat": "req/s" } ]
+        },
+        {
+          "type": "timeseries", "title": "Latency p50 / p99 (ms)",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "ms" } },
+          "targets": [
+            { "refId": "A", "expr": "histogram_quantile(0.50, sum by (le) (rate(http_request_duration_seconds_bucket{namespace=\"tickguard\"}[1m]))) * 1000", "legendFormat": "p50" },
+            { "refId": "B", "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{namespace=\"tickguard\"}[1m]))) * 1000", "legendFormat": "p99" }
+          ]
+        },
+        {
+          "type": "timeseries", "title": "CPU busy by node (cores)",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [ { "refId": "A", "expr": "sum by (instance) (rate(node_cpu_seconds_total{mode!=\"idle\"}[1m]))", "legendFormat": "{{instance}}" } ]
+        },
+        {
+          "type": "stat", "title": "TickGuard pods running",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [ { "refId": "A", "expr": "count(kube_pod_status_phase{namespace=\"tickguard\", phase=\"Running\"} == 1)" } ]
+        }
+      ]
+    }

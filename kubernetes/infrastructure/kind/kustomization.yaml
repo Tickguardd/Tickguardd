@@ -11,3 +11,19 @@ patches:
         path: /spec/values/args
         value:
           - --kubelet-insecure-tls
+  - target:
+      kind: HelmRelease
+      name: kube-prometheus-stack
+    patch: |
+      - op: add
+        path: /spec/values/kubeEtcd
+        value: { enabled: false }
+      - op: add
+        path: /spec/values/kubeControllerManager
+        value: { enabled: false }
+      - op: add
+        path: /spec/values/kubeScheduler
+        value: { enabled: false }
+      - op: add
+        path: /spec/values/kubeProxy
+        value: { enabled: false }
