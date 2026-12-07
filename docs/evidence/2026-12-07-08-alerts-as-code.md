@@ -48,9 +48,7 @@ The alert stays firing for a few minutes after the slowness stops because it's c
 - Thresholds (250 ms p99) are placeholders until the real service has an agreed latency SLO; bucket tuning is #143.
 
 ## Screenshots
-- `screenshots/28-promtool-rules-ok.png`: promtool SUCCESS
-- `screenshots/29-rules-loaded.png`: 5 rules healthy and inactive
 - `screenshots/30a-alerts-pending-to-firing.png`: test A timeline
 - `screenshots/30-alertmanager-firing.png`: Alertmanager with the critical alerts
 - `screenshots/30b-alerts-recovered.png`: recovery after `flux reconcile`
-- `screenshots/31a-p99-spike.png` / `31b-p99-alert-firing.png`: test B
+- `screenshots/31b-p99-alert-firing.png`: test B timeline
