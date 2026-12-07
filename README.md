@@ -2,7 +2,7 @@
 
 A cloud-native, **simulated** low-latency trading platform, built to show how a production platform team runs one: infrastructure as code, keyless CI/CD, GitOps, observability, and failure testing.
 
-> TickGuard is a portfolio project. It does not process real financial transactions.
+> TickGuard is a portfolio project. It uses simulated trading data and fictional balances, and does not process real financial transactions.
 
 ## Architecture
 
@@ -106,6 +106,16 @@ Grafana: `kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3
 - Trivy on every Terraform PR; exceptions documented with expiry
 - KMS-encrypted, versioned, locked Terraform state
 - Admin IP marked `sensitive`, so it never appears in public plan output
+
+## Roadmap
+
+From the original project goals:
+
+- **Configuration management with Ansible**: environment-specific inventories, no secrets in Git
+- **Application delivery**: Dockerfiles, image build + Trivy scan + push to ECR via OIDC, Helm charts, Flux image automation
+- **Performance engineering**: Guaranteed QoS and CPU pinning on the latency pool, latency benchmarks (k6), SLO-based histogram buckets
+- **Chaos engineering and incident recovery**: node loss on the latency pool, recovery timelines, incident reports
+- **EKS go-live**: first approval-gated apply, Flux and monitoring on EKS, secrets from a secret store
 
 ## Team
 
