@@ -1,0 +1,79 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tickguard-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: tickguard
+spec:
+  groups:
+    - name: tickguard.latency
+      rules:
+        - alert: TickGuardHighP99Latency
+          expr: |
+            histogram_quantile(0.99,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="tickguard"}[5m]))
+            ) > 0.25
+          for: 2m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "TickGuard p99 latency above 250ms"
+            description: "p99 latency is {{ $value | humanizeDuration }} (threshold 250ms) for 2m."
+            runbook_url: "https://github.com/Tickguardd/Tickguardd/blob/develop/docs/runbooks/high-p99-latency.md"
+
+    - name: tickguard.availability
+      rules:
+        - alert: TickGuardLatencyPoolEmpty
+          expr: |
+            (
+              count(
+                kube_pod_info{namespace="tickguard"}
+                * on (node) group_left ()
+                kube_node_labels{label_tickguard_io_pool="latency-critical"}
+              ) or vector(0)
+            ) < 1
+          for: 1m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "No TickGuard pods on the latency-critical pool"
+            description: "The hot path has no pods on the latency-critical node pool."
+            runbook_url: "https://github.com/Tickguardd/Tickguardd/blob/develop/docs/runbooks/latency-pool-empty.md"
+
+        - alert: TickGuardNoHealthyTargets
+          expr: (sum(up{namespace="tickguard"}) or vector(0)) < 1
+          for: 1m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Prometheus cannot scrape any TickGuard pod"
+            description: "No TickGuard scrape target is up. The service is likely down."
+            runbook_url: "https://github.com/Tickguardd/Tickguardd/blob/develop/docs/runbooks/no-healthy-targets.md"
+
+        - alert: TickGuardPodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace="tickguard"}[10m]) > 3
+          for: 1m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "{{ $labels.pod }} is restarting repeatedly"
+            description: "{{ $labels.pod }} restarted more than 3 times in 10 minutes."
+            runbook_url: "https://github.com/Tickguardd/Tickguardd/blob/develop/docs/runbooks/pod-crashlooping.md"
+
+    - name: tickguard.platform
+      rules:
+        - alert: TickGuardNodeNotReady
+          expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Node {{ $labels.node }} is NotReady"
+            description: "{{ $labels.node }} has not been Ready for 2 minutes."
+            runbook_url: "https://github.com/Tickguardd/Tickguardd/blob/develop/docs/runbooks/node-not-ready.md"

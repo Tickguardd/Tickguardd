@@ -23,6 +23,9 @@ spec:
     remediation:
       retries: 3
   values:
+    kube-state-metrics:
+      metricLabelsAllowlist:
+        - nodes=[tickguard.io/pool]
     alertmanager:
       alertmanagerSpec:
         resources:
