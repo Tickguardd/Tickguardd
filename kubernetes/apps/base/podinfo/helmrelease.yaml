@@ -18,16 +18,23 @@ spec:
       retries: 3
   values:
     replicaCount: 2
+    hpa:
+      enabled: true
+      maxReplicas: 4
+      cpu: 70
     serviceMonitor:
       enabled: true
       interval: 15s
     ui:
       message: "TickGuard - deployed by Flux from Git"
+    # Guaranteed QoS: requests == limits (CPU and memory). Last to be evicted under node pressure,
+    # predictable CPU share. Whole-core pinning (static CPU manager) follows on EKS (#142 part B).
     resources:
       requests:
-        cpu: 50m
-        memory: 64Mi
+        cpu: 500m
+        memory: 128Mi
       limits:
+        cpu: 500m
         memory: 128Mi
     # Pin to the latency-critical pool: needs BOTH the selector and the toleration
     nodeSelector:
