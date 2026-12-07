@@ -228,3 +228,7 @@ __marimo__/
 *.tfstate.*
 *.tfplan
 tfplan
+
+# Terraform variable files (may hold personal values)
+*.tfvars
+!*.tfvars.example
