@@ -1,0 +1,84 @@
+name: nightly-leftovers
+
+# Cost safety net: every night, look for aws-dev resources (or anything expensive) still running.
+# Uses the READ-ONLY plan role via OIDC. Fails the run (=> email) and opens/updates an issue if it finds any.
+on:
+  schedule:
+    - cron: "0 22 * * *"   # 22:00 UTC daily (runs from the default branch)
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - ".github/workflows/nightly-leftovers.yml"
+
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+
+env:
+  AWS_REGION: eu-west-2
+  ISSUE_TITLE: "Cost alert: aws-dev resources still running"
+
+jobs:
+  leftovers:
+    name: check for running aws-dev resources
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::743676310994:role/tickguard-ci-plan
+          role-session-name: gha-leftovers-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Scan
+        id: scan
+        run: |
+          set -u
+          {
+            echo "## Tagged Env=aws-dev"
+            aws resourcegroupstaggingapi get-resources --tag-filters Key=Env,Values=aws-dev \
+              --query 'ResourceTagMappingList[].ResourceARN' --output text | tr '\t' '\n' | sed '/^$/d' | sed 's/^/- /'
+            echo "## EKS clusters"
+            aws eks list-clusters --query 'clusters[]' --output text | tr '\t' '\n' | sed '/^$/d' | sed 's/^/- /'
+            echo "## NAT gateways (available)"
+            aws ec2 describe-nat-gateways --filter Name=state,Values=available \
+              --query 'NatGateways[].NatGatewayId' --output text | tr '\t' '\n' | sed '/^$/d' | sed 's/^/- /'
+            echo "## Running EC2 instances"
+            aws ec2 describe-instances --filters Name=instance-state-name,Values=running \
+              --query 'Reservations[].Instances[].[InstanceId,InstanceType]' --output text | sed '/^$/d' | sed 's/^/- /'
+          } > report.md
+          COUNT=$(grep -c '^- ' report.md || true)
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+
+          MTD=$(aws ce get-cost-and-usage \
+                  --time-period Start=$(date -u +%Y-%m-01),End=$(date -u -d tomorrow +%Y-%m-%d) \
+                  --granularity MONTHLY --metrics UnblendedCost \
+                  --query 'ResultsByTime[0].Total.UnblendedCost.[Amount,Unit]' --output text 2>/dev/null \
+                | awk '{printf "%.2f %s", $1, $2}') || MTD="n/a"
+
+          {
+            echo "### Nightly leftovers check: ${COUNT} item(s) found"
+            echo "Month-to-date AWS cost: **${MTD:-n/a}** (budget alerts at \$40)"
+            echo
+            cat report.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp report.md "$RUNNER_TEMP/report.md"
+
+      - name: Open or update a cost-alert issue
+        if: steps.scan.outputs.count != '0' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          BODY="$(printf 'Found **%s** resource(s) still running in aws-dev.\n\nRun: %s\n\n%s\n\nIf this is intended (a session in progress), ignore. Otherwise run **terraform-aws-dev-destroy**.' "${{ steps.scan.outputs.count }}" "$RUN_URL" "$(cat "$RUNNER_TEMP/report.md")")"
+          N=$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$N" ]; then gh issue comment "$N" --body "$BODY"; else gh issue create --title "$ISSUE_TITLE" --body "$BODY"; fi
+
+      - name: Fail if anything is still running
+        if: steps.scan.outputs.count != '0'
+        run: |
+          echo "::error::${{ steps.scan.outputs.count }} aws-dev / costly resource(s) still running. See the job summary."
+          exit 1
