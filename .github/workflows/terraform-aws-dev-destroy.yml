@@ -1,0 +1,57 @@
+name: terraform-aws-dev-destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "destroy" to tear down the aws-dev VPC/EKS/ECR'
+        required: true
+
+concurrency:
+  group: terraform-aws-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  TF_DIR: infrastructure/terraform/environments/aws-dev
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_kubernetes_version: ${{ vars.TF_KUBERNETES_VERSION }}
+  TF_VAR_cluster_admin_arns: ${{ vars.TF_CLUSTER_ADMIN_ARNS }}
+  TF_VAR_admin_cidrs: ${{ secrets.TF_ADMIN_CIDRS }}
+
+jobs:
+  destroy:
+    name: destroy (approval required)
+    if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: aws-dev
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::743676310994:role/tickguard-ci-apply
+          role-session-name: gha-destroy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform init -input=false
+
+      - name: terraform destroy
+        working-directory: ${{ env.TF_DIR }}
+        run: terraform destroy -input=false -no-color -auto-approve
+
+      - name: Check nothing tagged aws-dev is left
+        run: |
+          aws resourcegroupstaggingapi get-resources --tag-filters Key=Env,Values=aws-dev \
+            --query 'ResourceTagMappingList[].ResourceARN' --output text | tr '\t' '\n' | tee leftovers.txt
+          test ! -s leftovers.txt && echo "Clean: no aws-dev resources left"
