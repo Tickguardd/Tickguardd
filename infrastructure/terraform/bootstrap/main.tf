@@ -25,6 +25,10 @@ module "github_oidc" {
   apply_environment = "aws-dev"
   state_bucket_arn  = module.state.bucket_arn
   state_kms_key_arn = module.state.kms_key_arn
+
+  # Repos are created by environments/aws-dev (module "ecr"), so match by pattern
+  ecr_push_branch            = "main"
+  ecr_repository_arn_pattern = "arn:aws:ecr:${var.region}:${data.aws_caller_identity.current.account_id}:repository/tickguard/*"
 }
 
 resource "aws_budgets_budget" "tickguard" {

@@ -27,3 +27,14 @@ variable "state_kms_key_arn" {
   description = "ARN of the KMS key that encrypts the state bucket"
   type        = string
 }
+
+variable "ecr_push_branch" {
+  description = "Only workflows running on this branch may assume the ECR push role"
+  type        = string
+  default     = "main"
+}
+
+variable "ecr_repository_arn_pattern" {
+  description = "ECR repository ARN (wildcards allowed) the push role may write to, e.g. arn:aws:ecr:eu-west-2:123456789012:repository/tickguard/*"
+  type        = string
+}

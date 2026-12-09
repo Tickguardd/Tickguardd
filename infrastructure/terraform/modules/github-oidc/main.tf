@@ -98,3 +98,62 @@ resource "aws_iam_role_policy_attachment" "apply_admin" {
   role       = aws_iam_role.apply.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }
+
+# ---------- ecr-push role: image pipeline on the push branch only, push to tickguard/* repos only ----------
+data "aws_iam_policy_document" "ecr_push_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [var.oidc_provider_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = local.aud
+      values   = ["sts.amazonaws.com"]
+    }
+    # Exact branch match: PRs, forks, other branches and environment-scoped jobs cannot assume it
+    condition {
+      test     = "StringEquals"
+      variable = local.sub
+      values   = ["${var.subject_prefix}:ref:refs/heads/${var.ecr_push_branch}"]
+    }
+  }
+}
+
+resource "aws_iam_role" "ecr_push" {
+  name                 = "${var.name_prefix}-ci-ecr-push"
+  description          = "GitHub Actions (${var.ecr_push_branch} only): push container images to ECR"
+  assume_role_policy   = data.aws_iam_policy_document.ecr_push_trust.json
+  max_session_duration = 3600
+}
+
+data "aws_iam_policy_document" "ecr_push" {
+  # GetAuthorizationToken does not support resource-level permissions
+  statement {
+    sid       = "EcrLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    sid = "PushToTickguardRepos"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+      "ecr:DescribeImages",
+      "ecr:DescribeRepositories",
+    ]
+    resources = [var.ecr_repository_arn_pattern]
+  }
+}
+
+resource "aws_iam_role_policy" "ecr_push" {
+  name   = "ecr-push"
+  role   = aws_iam_role.ecr_push.id
+  policy = data.aws_iam_policy_document.ecr_push.json
+}
