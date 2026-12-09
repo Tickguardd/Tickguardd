@@ -1,0 +1,139 @@
+name: app-image
+
+# Backend image pipeline (#136): test -> build -> Trivy gate -> push to ECR (main only, via OIDC)
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/app-image.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/app-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_REGION: eu-west-2
+  ECR_REPOSITORY: tickguard/backend
+  LOCAL_IMAGE: tickguard-backend:ci
+
+jobs:
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    # Dummy values so modules that read DB settings at import time can load.
+    # Nothing connects to a database in unit tests.
+    env:
+      DATABASE_HOST: localhost
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: ci
+      DATABASE_USER: ci
+      DATABASE_PASSWORD: ci-not-a-secret
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install dependencies
+        run: |
+          if [ -f requirements-dev.txt ]; then
+            pip install -r requirements-dev.txt
+          else
+            pip install -r requirements.txt pytest httpx
+          fi
+      - name: Run tests
+        run: python -m pytest -q
+
+  image:
+    name: build, scan, push
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write         # OIDC to AWS (only used on main)
+      security-events: write  # upload Trivy SARIF to the Security tab
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          load: true
+          push: false
+          tags: ${{ env.LOCAL_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Install Trivy (official apt repo)
+        run: |
+          sudo apt-get install -y wget gnupg
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key \
+            | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" \
+            | sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update -q && sudo apt-get install -y trivy
+          trivy --version
+
+      - name: Trivy report (HIGH, CRITICAL) to Security tab
+        run: |
+          trivy image --quiet --format sarif --output trivy.sarif \
+            --severity HIGH,CRITICAL --ignore-unfixed "$LOCAL_IMAGE"
+          trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed "$LOCAL_IMAGE"
+
+      - name: Upload SARIF
+        if: always() && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-backend-image
+
+      - name: Trivy gate (fail on fixable CRITICAL)
+        run: trivy image --quiet --exit-code 1 --severity CRITICAL --ignore-unfixed "$LOCAL_IMAGE"
+
+      # ---------- main only: push ----------
+      - name: Configure AWS credentials (OIDC, ecr-push role)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: app-image-${{ github.run_id }}
+
+      - name: Login to ECR
+        id: ecr
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Tag and push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          # Sortable tag for Flux image automation (#138): main-<UTC timestamp>-<short sha>
+          TAG="main-$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
+          docker tag "$LOCAL_IMAGE" "$REGISTRY/$ECR_REPOSITORY:$TAG"
+          docker push "$REGISTRY/$ECR_REPOSITORY:$TAG"
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$ECR_REPOSITORY:$TAG")
+          {
+            echo "### Pushed backend image"
+            echo "- tag: \`$TAG\`"
+            echo "- digest: \`$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

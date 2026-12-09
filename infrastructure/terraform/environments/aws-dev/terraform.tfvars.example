@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (git-ignored) and fill in
+kubernetes_version = "1.xx"
+admin_cidrs        = ["203.0.113.10/32"] # your public IP
+cluster_admin_arns = [
+  "arn:aws:iam::<account-id>:user/<your-admin-user>",
+  "arn:aws:iam::<account-id>:role/tickguard-ci-apply",
+]
