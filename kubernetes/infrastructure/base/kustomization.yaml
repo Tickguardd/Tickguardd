@@ -4,3 +4,4 @@ resources:
   - namespaces.yaml
   - helm-repositories.yaml
   - metrics-server.yaml
+  - kube-prometheus-stack.yaml
