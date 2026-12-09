@@ -13,4 +13,4 @@ A dated record of each milestone, with real command output and screenshots.
 | 07 | 2026-12-05 | [Evidence 07: Prometheus + Grafana through GitOps, with a dashboard as code (2026-12-05)](2026-12-05-07-monitoring-gitops.md) |
 | 08 | 2026-12-07 | [Evidence 08: Alerts as code, runbooks and chaos tests (2026-12-07)](2026-12-07-08-alerts-as-code.md) |
 | 09 | 2026-12-07 | [Evidence 09: Autoscaling and disruption protection for the hot path (2026-12-07)](2026-12-07-09-pdb-hpa.md) |
-| 10 | 2026-12-09 | [Backend image pipeline + scoped ECR push role (#136)](2026-12-09-10-image-pipeline.md) |
+| 10 | 2026-12-09 | [Evidence 10: Backend image pipeline + scoped ECR push role (2026-12-09)](2026-12-09-10-image-pipeline.md) |

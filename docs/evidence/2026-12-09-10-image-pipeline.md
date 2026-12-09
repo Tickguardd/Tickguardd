@@ -1,4 +1,4 @@
-# 10 - Backend image pipeline + scoped ECR push role (#136)
+# Evidence 10: Backend image pipeline + scoped ECR push role (2026-12-09)
 
 **Date:** 2026-12-07 → 2026-12-09  **PR:** #157  **Status:** reviewed locally, waiting on #150 / #155 before CI goes green
 
